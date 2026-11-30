@@ -26,31 +26,95 @@ namespace ClassicMixer
 
         public static Icon AppIcon { get { return LoadIcon("app.ico", 32); } }
 
+        public static bool SelfTest;
+        public static string LogPath
+        {
+            get
+            {
+                try
+                {
+                    string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ClassicVolumeMixer");
+                    Directory.CreateDirectory(dir);
+                    return Path.Combine(dir, "error.log");
+                }
+                catch { return Path.Combine(Path.GetTempPath(), "ClassicVolumeMixer-error.log"); }
+            }
+        }
+
+        public static void Log(string text)
+        {
+            try { File.AppendAllText(LogPath, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  " + text + Environment.NewLine); } catch { }
+            if (SelfTest) try { File.AppendAllText(SelfTestLog, text + Environment.NewLine); } catch { }
+        }
+
+        public static string SelfTestLog { get { return Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), "selftest.log"); } }
+
+        /// <summary>Logs an exception and tells the user, instead of the process silently vanishing.</summary>
+        public static void ReportError(string where, Exception ex)
+        {
+            Log("ERROR in " + where + ": " + ex);
+            if (SelfTest) { Environment.Exit(1); return; }
+            try
+            {
+                MessageBox.Show(AppName + " hit an error (" + where + "):\n\n" + ex.GetType().Name + ": " + ex.Message +
+                    "\n\nDetails were saved to:\n" + LogPath, AppName, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            catch { }
+        }
+
         [STAThread]
-        private static void Main(string[] args)
+        private static int Main(string[] args)
         {
             bool startHidden = false;
             foreach (var a in args)
             {
                 string s = a.Trim().ToLowerInvariant();
                 if (s == "/tray" || s == "-tray" || s == "--tray" || s == "/minimized") startHidden = true;
+                if (s == "/selftest" || s == "--selftest") SelfTest = true;
             }
+            if (SelfTest) try { File.Delete(SelfTestLog); } catch { }
 
-            bool created;
-            using (var mutex = new Mutex(true, MutexName, out created))
+            AppDomain.CurrentDomain.UnhandledException += delegate(object sender, UnhandledExceptionEventArgs e)
             {
-                if (!created)
-                {
-                    // Already running: ask the existing copy to show itself
-                    try { using (var ev = EventWaitHandle.OpenExisting(ShowEventName)) ev.Set(); } catch { }
-                    return;
-                }
+                ReportError("startup", e.ExceptionObject as Exception ?? new Exception(Convert.ToString(e.ExceptionObject)));
+            };
 
-                try { SetProcessDPIAware(); } catch { }
-                Application.EnableVisualStyles();
-                Application.SetCompatibleTextRenderingDefault(false);
-                Application.Run(new TrayContext(startHidden));
-                GC.KeepAlive(mutex);
+            try
+            {
+                bool created;
+                using (var mutex = new Mutex(true, SelfTest ? MutexName + ".test" : MutexName, out created))
+                {
+                    if (!created)
+                    {
+                        // Already running: ask the existing copy to show itself
+                        try { using (var ev = EventWaitHandle.OpenExisting(ShowEventName)) ev.Set(); } catch { }
+                        return 0;
+                    }
+
+                    try { SetProcessDPIAware(); } catch { }
+                    Application.EnableVisualStyles();
+                    Application.SetCompatibleTextRenderingDefault(false);
+                    Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+                    Application.ThreadException += delegate(object sender, ThreadExceptionEventArgs e) { ReportError("UI", e.Exception); };
+
+                    Log("Starting " + AppName + " (" + (IntPtr.Size * 8) + "-bit, CLR " + Environment.Version + ", " + Environment.OSVersion + ")");
+                    var ctx = new TrayContext(startHidden);
+                    if (SelfTest)
+                    {
+                        // Run for a few seconds so timers, meters and refreshes all fire, then exit cleanly.
+                        var t = new System.Windows.Forms.Timer { Interval = 6000 };
+                        t.Tick += delegate { t.Stop(); Log("SELFTEST OK"); ctx.ExitThread(); };
+                        t.Start();
+                    }
+                    Application.Run(ctx);
+                    GC.KeepAlive(mutex);
+                }
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                ReportError("startup", ex);
+                return 1;
             }
         }
 
@@ -298,7 +362,7 @@ namespace ClassicMixer
             UpdateTray();
             Startup.RepairPath();
 
-            if (!Settings.GetBool("FirstRunDone", false))
+            if (!Program.SelfTest && !Settings.GetBool("FirstRunDone", false))
             {
                 Settings.Set("FirstRunDone", true);
                 tray.ShowBalloonTip(8000, Program.AppName,

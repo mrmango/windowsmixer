@@ -1,0 +1,81 @@
+name: Build and test on Windows
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Start Windows Audio service
+        shell: pwsh
+        run: |
+          Set-Service audiosrv -StartupType Automatic -ErrorAction SilentlyContinue
+          Start-Service audiosrv -ErrorAction SilentlyContinue
+          Get-Service audiosrv | Format-List Name,Status
+
+      - name: Test previously published exe (does it stay running?)
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          New-Item -ItemType Directory old | Out-Null
+          Copy-Item dist\ClassicVolumeMixer.exe old\ClassicVolumeMixer.exe
+          $start = Get-Date
+          $p = Start-Process old\ClassicVolumeMixer.exe -PassThru
+          Start-Sleep 12
+          if ($p.HasExited) {
+            $ev = Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=$start} -ErrorAction SilentlyContinue |
+                  Where-Object { $_.ProviderName -in '.NET Runtime','Application Error' } | Select-Object -First 2
+            $msg = "OLD EXE EXITED (code $($p.ExitCode)). " + (($ev | ForEach-Object { $_.Message }) -join ' ||| ')
+            $msg = $msg -replace "`r",'' -replace "`n",'%0A'
+            if ($msg.Length -gt 3500) { $msg = $msg.Substring(0,3500) }
+            Write-Output "::warning title=old-exe::$msg"
+          } else {
+            Write-Output "::notice title=old-exe::Old exe still running after 12s"
+            Stop-Process $p -Force
+          }
+
+      - name: Build with Windows csc.exe
+        shell: cmd
+        run: build.bat
+
+      - name: Self-test new exe
+        shell: pwsh
+        run: |
+          $start = Get-Date
+          $p = Start-Process dist\ClassicVolumeMixer.exe -ArgumentList '/selftest' -PassThru
+          if (-not $p.WaitForExit(90000)) { Stop-Process $p -Force; Write-Output "::error title=selftest::Hung"; exit 1 }
+          $log = if (Test-Path dist\selftest.log) { Get-Content dist\selftest.log -Raw } else { '(no selftest.log)' }
+          $ev = Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=$start} -ErrorAction SilentlyContinue |
+                Where-Object { $_.ProviderName -in '.NET Runtime','Application Error' } | Select-Object -First 2
+          $msg = "exit=$($p.ExitCode) LOG: $log EVENTS: " + (($ev | ForEach-Object { $_.Message }) -join ' ||| ')
+          $msg = $msg -replace "`r",'' -replace "`n",'%0A'
+          if ($msg.Length -gt 3500) { $msg = $msg.Substring(0,3500) }
+          if ($p.ExitCode -ne 0 -or $log -notmatch 'SELFTEST OK') { Write-Output "::error title=selftest::$msg"; exit 1 }
+          Write-Output "::notice title=selftest::$msg"
+          Remove-Item dist\selftest.log -ErrorAction SilentlyContinue
+
+      - name: Commit freshly built exe
+        if: github.event_name == 'push'
+        shell: pwsh
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add dist/ClassicVolumeMixer.exe
+          git diff --cached --quiet
+          if ($LASTEXITCODE -ne 0) {
+            git commit -m "Rebuild ClassicVolumeMixer.exe with Windows csc [skip ci]"
+            git push
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ClassicVolumeMixer
+          path: dist/ClassicVolumeMixer.exe

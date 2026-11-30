@@ -2,3 +2,4 @@ obj/
 bin/
 *.pdb
 .vs/
+dist/selftest.log
