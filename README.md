@@ -38,6 +38,18 @@ Requirements: .NET Framework 4.x, which is built into Windows 10 and 11. Nothing
 The prebuilt exe isn't code-signed, so Windows may show "Windows protected your PC" the first time
 (More info → Run anyway). If you'd rather not, build it yourself — see below.
 
+## Troubleshooting: it doesn't start
+
+- **Check the tray overflow (`^`)** and Task Manager's *Background processes* section — it runs as a
+  background tray app, not under *Apps*.
+- **Errors are logged** to `%LOCALAPPDATA%\ClassicVolumeMixer\error.log` and shown in a message box.
+- **Smart App Control / Defender**: the exe is unsigned. On Windows 11 with Smart App Control on, unsigned
+  apps are blocked (a notification may appear briefly). Check *Windows Security → App & browser control →
+  Smart App Control* and *Windows Security → Protection history*. Right-click the exe → *Properties* →
+  tick **Unblock** if shown.
+- Every push is built with Windows' own `csc.exe` and self-tested on a Windows machine with a sound card
+  (see the Actions tab).
+
 ## Build from source
 
 Double-click `build.bat`. It uses the C# compiler that ships with Windows

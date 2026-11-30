@@ -373,6 +373,7 @@ namespace ClassicMixer
             RefreshAll(true);
             if (Pinned && savedLocation.HasValue && IsOnScreen(savedLocation.Value)) Location = savedLocation.Value;
             else if (!Visible || !Pinned) PositionNearTray();
+            activatedSinceShow = false;
             Show();
             WindowState = FormWindowState.Normal;
             Activate();
@@ -414,10 +415,13 @@ namespace ClassicMixer
             Hide();
         }
 
+        private bool activatedSinceShow;
+        protected override void OnActivated(EventArgs e) { base.OnActivated(e); activatedSinceShow = true; }
+
         protected override void OnDeactivate(EventArgs e)
         {
             base.OnDeactivate(e);
-            if (!Pinned && !switchingMode && Visible && (OptionsMenu == null || !OptionsMenu.Visible))
+            if (!Pinned && activatedSinceShow && !switchingMode && Visible && (OptionsMenu == null || !OptionsMenu.Visible))
             {
                 LastAutoHide = DateTime.Now;
                 HideMixer();
