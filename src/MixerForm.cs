@@ -440,6 +440,14 @@ namespace ClassicMixer
         public float MasterVolume { get { try { return device != null ? device.Volume : 0; } catch { return 0; } } }
         public bool MasterMuted { get { try { return device != null && device.Muted; } catch { return false; } } }
         public void ToggleMasterMute() { try { if (device != null) device.Muted = !device.Muted; UpdateValues(); } catch { } }
+        public string Describe()
+        {
+            var names = new List<string>();
+            foreach (var c in appColumns) names.Add(c.Title + "=" + c.Slider.Percent + "%");
+            return "Device: " + DeviceName + " vol=" + (int)Math.Round(MasterVolume * 100) + "% muted=" + MasterMuted +
+                   " | Apps(" + appColumns.Count + "): " + string.Join(", ", names.ToArray()) + " | Size: " + Size;
+        }
+
         public string DeviceName { get { return device != null ? device.FriendlyName : "No audio device"; } }
 
         protected override void Dispose(bool disposing)

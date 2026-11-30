@@ -103,7 +103,7 @@ namespace ClassicMixer
                     {
                         // Run for a few seconds so timers, meters and refreshes all fire, then exit cleanly.
                         var t = new System.Windows.Forms.Timer { Interval = 6000 };
-                        t.Tick += delegate { t.Stop(); Log("SELFTEST OK"); ctx.ExitThread(); };
+                        t.Tick += delegate { t.Stop(); Log(ctx.Describe()); Log("SELFTEST OK"); ctx.ExitThread(); };
                         t.Start();
                     }
                     Application.Run(ctx);
@@ -373,6 +373,8 @@ namespace ClassicMixer
 
             if (!startHidden) ShowMixer();
         }
+
+        public string Describe() { return form.Describe(); }
 
         private CheckBox FindKeepOpen()
         {
