@@ -14,12 +14,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Start Windows Audio service
+      - name: Install a virtual sound card
+        uses: LABSN/sound-ci-helpers@v1
+
+      - name: Play audio in background (creates app sessions)
         shell: pwsh
         run: |
-          Set-Service audiosrv -StartupType Automatic -ErrorAction SilentlyContinue
-          Start-Service audiosrv -ErrorAction SilentlyContinue
-          Get-Service audiosrv | Format-List Name,Status
+          Get-CimInstance Win32_SoundDevice | ForEach-Object { Write-Output "Sound device: $($_.Name) [$($_.Status)]" }
+          $cmd = "`$p = New-Object Media.SoundPlayer 'C:\Windows\Media\Alarm01.wav'; `$p.PlayLooping(); Start-Sleep 600"
+          Start-Process powershell -ArgumentList '-NoProfile','-Command',$cmd -WindowStyle Hidden
+          Start-Sleep 3
 
       - name: Test previously published exe (does it stay running?)
         shell: pwsh
@@ -30,6 +34,7 @@ jobs:
           $start = Get-Date
           $p = Start-Process old\ClassicVolumeMixer.exe -PassThru
           Start-Sleep 12
+          if (-not $p.HasExited) { Stop-Process $p -Force; Write-Output "::notice title=old-exe::Old exe still running after 12s (with sound card)"; exit 0 }
           if ($p.HasExited) {
             $ev = Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=$start} -ErrorAction SilentlyContinue |
                   Where-Object { $_.ProviderName -in '.NET Runtime','Application Error' } | Select-Object -First 2
